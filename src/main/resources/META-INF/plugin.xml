@@ -1,0 +1,54 @@
+<idea-plugin>
+    <id>com.maximusatlas.vapt</id>
+    <name>Maximus Atlas VAPT Scanner</name>
+    <vendor email="support@maximusatlas.com" url="https://maximusatlas.com">Maximus Atlas</vendor>
+    <description><![CDATA[
+        <h3>Scan early, fix as you develop: elevate your security posture</h3>
+        <p>Integrating security checks early in your development lifecycle helps you pass security reviews seamlessly and avoid expensive fixes down the line.</p>
+        <p>The <b>Maximus Atlas VAPT Scanner</b> JetBrains plugin analyzes your code, open-source dependencies, and exposed secrets directly inside your IDE and syncs results with your Maximus Atlas dashboard.</p>
+        <h4>Key features:</h4>
+        <ul>
+            <li><b>Open Source Security (SCA):</b> Detects vulnerable direct and transitive dependencies across Maven, Gradle, npm, pip, and more.</li>
+            <li><b>Code Security (SAST):</b> Identifies OWASP Top 10 vulnerabilities (SQL Injection, XSS, Command Injection, Path Traversal, Weak Crypto) with Fix Analysis, Data Flow, and Issue Overview.</li>
+            <li><b>Secrets Detection:</b> Flags hardcoded passwords, API keys, and tokens before they reach production.</li>
+            <li><b>Direct Jump-to-Line &amp; CWE Links:</b> Click any finding to jump directly to the exact file and line number in your editor.</li>
+        </ul>
+        <h4>How to set up:</h4>
+        <ol>
+            <li>Open <b>Settings &rarr; Tools &rarr; Maximus Atlas VAPT</b>.</li>
+            <li>Enter your <b>Server URL</b> and <b>ci_api_key</b>, then click <b>Test Connection</b>.</li>
+            <li>Click the <b>Run (&#9654;)</b> button in the <b>Maximus Atlas Security</b> tool window or right-click your project &rarr; <b>Scan with Maximus Atlas</b>.</li>
+        </ol>
+        <h4>Support:</h4>
+        <p>For assistance, contact <a href="mailto:support@maximusatlas.com">support@maximusatlas.com</a> or visit <a href="https://maximusatlas.com">maximusatlas.com</a>.</p>
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <applicationService serviceImplementation="com.maximusatlas.vapt.VaptSettingsState"/>
+        <applicationConfigurable
+            parentId="tools"
+            instance="com.maximusatlas.vapt.VaptSettingsConfigurable"
+            id="com.maximusatlas.vapt.Settings"
+            displayName="Maximus Atlas VAPT"/>
+        <toolWindow
+            id="Maximus Atlas Security"
+            anchor="bottom"
+            icon="/META-INF/toolWindowIcon.svg"
+            factoryClass="com.maximusatlas.vapt.VaptToolWindowFactory"/>
+        <externalAnnotator language="" implementationClass="com.maximusatlas.vapt.VaptExternalAnnotator"/>
+    </extensions>
+
+    <actions>
+        <action id="com.maximusatlas.vapt.ScanProjectAction"
+                class="com.maximusatlas.vapt.ScanProjectAction"
+                text="Scan with Maximus Atlas"
+                description="Run SAST, SCA, and Secrets scan via Maximus Atlas VAPT Server"
+                icon="AllIcons.Actions.Execute">
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+    </actions>
+</idea-plugin>

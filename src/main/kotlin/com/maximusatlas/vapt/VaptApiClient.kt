@@ -1,0 +1,159 @@
+package com.maximusatlas.vapt
+
+import com.google.gson.Gson
+import com.google.gson.JsonObject
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
+
+data class VaptFinding(
+    val title: String,
+    val severity: String,
+    val category: String,
+    val file: String,
+    val line: Int,
+    val cve: String,
+    val description: String,
+    val remediation: String,
+    val codeSnippet: String = ""
+)
+
+object VaptApiClient {
+    private val http: HttpClient = HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(15))
+        .build()
+    private val gson = Gson()
+
+    fun testConnection(serverUrl: String, apiKey: String): Boolean {
+        return try {
+            val base = serverUrl.trimEnd('/')
+            val req = HttpRequest.newBuilder()
+                .uri(URI.create("$base/api/ci/code-scan/status/ping-check"))
+                .header("X-API-Key", apiKey)
+                .header("Authorization", "Bearer $apiKey")
+                .timeout(Duration.ofSeconds(10))
+                .GET()
+                .build()
+            val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
+            resp.statusCode() == 404 || resp.statusCode() in 200..299
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun triggerCodeScan(
+        serverUrl: String,
+        apiKey: String,
+        repoUrl: String,
+        branch: String,
+        scanTypes: String
+    ): String? {
+        val payload = mapOf(
+            "source" to repoUrl,
+            "branch" to branch,
+            "scan_types" to scanTypes.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+            "ci_tool" to "intellij",
+            "api_key" to apiKey
+        )
+        val base = serverUrl.trimEnd('/')
+        val req = HttpRequest.newBuilder()
+            .uri(URI.create("$base/api/ci/code-scan/start"))
+            .header("Content-Type", "application/json")
+            .header("X-API-Key", apiKey)
+            .header("Authorization", "Bearer $apiKey")
+            .timeout(Duration.ofSeconds(30))
+            .POST(HttpRequest.BodyPublishers.ofString(gson.toJson(payload)))
+            .build()
+        val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
+        if (resp.statusCode() !in 200..299) {
+            throw RuntimeException("Server returned HTTP ${resp.statusCode()}: ${resp.body()}")
+        }
+        val obj = gson.fromJson(resp.body(), JsonObject::class.java)
+        return obj.get("job_id")?.asString ?: obj.get("scan_id")?.asString ?: obj.get("id")?.asString
+    }
+
+    fun pollScanStatus(serverUrl: String, apiKey: String, scanId: String): JsonObject {
+        val req = HttpRequest.newBuilder()
+            .uri(URI.create("$serverUrl/api/ci/code-scan/status/$scanId"))
+            .header("X-API-Key", apiKey)
+            .header("Authorization", "Bearer $apiKey")
+            .timeout(Duration.ofSeconds(15))
+            .GET()
+            .build()
+        val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
+        return gson.fromJson(resp.body(), JsonObject::class.java)
+    }
+
+    fun fetchScanResult(serverUrl: String, apiKey: String, scanId: String): JsonObject {
+        val base = serverUrl.trimEnd('/')
+        val req = HttpRequest.newBuilder()
+            .uri(URI.create("$base/api/ci/code-scan/result/$scanId"))
+            .header("X-API-Key", apiKey)
+            .header("Authorization", "Bearer $apiKey")
+            .timeout(Duration.ofSeconds(30))
+            .GET()
+            .build()
+        val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
+        return gson.fromJson(resp.body(), JsonObject::class.java)
+    }
+
+    fun parseFindings(resultObj: JsonObject): List<VaptFinding> {
+        val out = mutableListOf<VaptFinding>()
+        val sevOrder = mapOf("critical" to 0, "high" to 1, "medium" to 2, "low" to 3, "info" to 4)
+
+        val groups = listOf(
+            "findings" to null,
+            "vulnerabilities" to null,
+            "sast" to "SAST",
+            "secrets" to "Secrets",
+            "dependencies" to "SCA",
+            "sca" to "SCA"
+        )
+
+        for ((key, defaultCat) in groups) {
+            val arr = resultObj.getAsJsonArray(key) ?: continue
+            for (el in arr) {
+                if (!el.isJsonObject) continue
+                val o = el.asJsonObject
+                val secretMatch = o.get("match")?.asString ?: o.get("masked_secret")?.asString
+                val rawTitle = o.get("title")?.asString
+                    ?: o.get("rule_id")?.asString
+                    ?: o.get("package")?.asString
+                    ?: o.get("type")?.asString
+                    ?: "Security Finding"
+                val title = if (rawTitle.contains(".") && !rawTitle.contains(" ")) {
+                    rawTitle.substringAfterLast(".")
+                        .replace("-", " ")
+                        .replace("_", " ")
+                        .split(" ")
+                        .filter { it.isNotBlank() }
+                        .joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+                } else {
+                    rawTitle
+                }
+                val desc = o.get("description")?.asString
+                    ?: o.get("message")?.asString
+                    ?: if (secretMatch != null) "Exposed Secret Match: $secretMatch" else ""
+                val rem = o.get("remediation")?.asString
+                    ?: o.get("fix")?.asString
+                    ?: if (defaultCat == "Secrets") "Danger: Hardcoded secrets and API keys represent severe security liabilities. Revoke the exposed key immediately and store credentials securely using environment variables or a secret vault." else "Review and remediate."
+                out.add(
+                    VaptFinding(
+                        title = title,
+                        severity = o.get("severity")?.asString ?: "Info",
+                        category = defaultCat ?: o.get("category")?.asString ?: o.get("type")?.asString ?: "SAST",
+                        file = o.get("file")?.asString ?: o.get("path")?.asString ?: "",
+                        line = o.get("line")?.asInt ?: 1,
+                        cve = o.get("cve")?.asString ?: o.get("cwe")?.asString ?: "N/A",
+                        description = desc,
+                        remediation = rem,
+                        codeSnippet = o.get("code_snippet")?.asString ?: o.get("snippet")?.asString ?: o.get("code")?.asString ?: o.get("match")?.asString ?: ""
+                    )
+                )
+            }
+        }
+        return out.sortedBy { sevOrder[it.severity.lowercase()] ?: 5 }
+    }
+}
