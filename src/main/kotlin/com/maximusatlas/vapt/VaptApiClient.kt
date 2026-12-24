@@ -59,7 +59,7 @@ object VaptApiClient {
             "api_key" to apiKey
         )
         if (gitToken.isNotBlank()) {
-            payload["token"] = gitToken.trim()
+            payload["github_token"] = gitToken.trim()
         }
         val base = serverUrl.trimEnd('/')
         val req = HttpRequest.newBuilder()
@@ -69,6 +69,50 @@ object VaptApiClient {
             .header("Authorization", "Bearer $apiKey")
             .timeout(Duration.ofSeconds(30))
             .POST(HttpRequest.BodyPublishers.ofString(gson.toJson(payload)))
+            .build()
+        val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
+        if (resp.statusCode() !in 200..299) {
+            throw RuntimeException("Server returned HTTP ${resp.statusCode()}: ${resp.body()}")
+        }
+        val obj = gson.fromJson(resp.body(), JsonObject::class.java)
+        return obj.get("job_id")?.asString ?: obj.get("scan_id")?.asString ?: obj.get("id")?.asString
+    }
+
+    fun uploadProjectZip(
+        serverUrl: String,
+        apiKey: String,
+        zipFile: java.io.File,
+        projectName: String,
+        scanTypes: String
+    ): String? {
+        val boundary = "----MaximusAtlasBoundary${System.currentTimeMillis()}"
+        val crlf = "\r\n"
+        val out = java.io.ByteArrayOutputStream()
+
+        fun writeField(name: String, value: String) {
+            out.write("--$boundary$crlf".toByteArray())
+            out.write("Content-Disposition: form-data; name=\"$name\"$crlf$crlf".toByteArray())
+            out.write("$value$crlf".toByteArray())
+        }
+
+        writeField("project_name", projectName)
+        writeField("scan_types", scanTypes)
+        writeField("ci_tool", "intellij")
+
+        out.write("--$boundary$crlf".toByteArray())
+        out.write("Content-Disposition: form-data; name=\"file\"; filename=\"${zipFile.name}\"$crlf".toByteArray())
+        out.write("Content-Type: application/zip$crlf$crlf".toByteArray())
+        out.write(zipFile.readBytes())
+        out.write("$crlf--$boundary--$crlf".toByteArray())
+
+        val base = serverUrl.trimEnd('/')
+        val req = HttpRequest.newBuilder()
+            .uri(URI.create("$base/api/ci/code-scan/upload"))
+            .header("Content-Type", "multipart/form-data; boundary=$boundary")
+            .header("X-API-Key", apiKey)
+            .header("Authorization", "Bearer $apiKey")
+            .timeout(Duration.ofSeconds(120))
+            .POST(HttpRequest.BodyPublishers.ofByteArray(out.toByteArray()))
             .build()
         val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
         if (resp.statusCode() !in 200..299) {

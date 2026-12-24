@@ -30,25 +30,25 @@ class ScanProjectAction : AnAction() {
         }
 
         val basePath = project.basePath ?: return
-        val (repoUrl, branch) = detectGitRemoteAndBranch(File(basePath))
-        val targetRepo = repoUrl.ifBlank { basePath }
 
         ProgressManager.getInstance().run(object : Task.Backgroundable(project, "Maximus Atlas VAPT Scan", true) {
             override fun run(indicator: ProgressIndicator) {
                 indicator.isIndeterminate = true
-                indicator.text = "Triggering code scan on ${settings.serverUrl}..."
+                indicator.text = "Packaging local project for ${settings.serverUrl}..."
                 ApplicationManager.getApplication().invokeLater {
                     ToolWindowManager.getInstance(project).getToolWindow("Maximus Atlas Security")?.show(null)
                     VaptToolWindowFactory.setScanning(project)
                 }
+                var tempZip: File? = null
                 try {
-                    val scanId = VaptApiClient.triggerCodeScan(
+                    tempZip = createProjectZip(File(basePath))
+                    indicator.text = "Uploading project to ${settings.serverUrl}..."
+                    val scanId = VaptApiClient.uploadProjectZip(
                         settings.serverUrl.trimEnd('/'),
                         settings.ciApiKey,
-                        targetRepo,
-                        branch.ifBlank { "main" },
-                        settings.scanTypes,
-                        settings.gitToken
+                        tempZip,
+                        project.name,
+                        settings.scanTypes
                     ) ?: throw RuntimeException("No scan_id returned from server.")
 
                     var findings: List<VaptFinding> = emptyList()
@@ -73,25 +73,41 @@ class ScanProjectAction : AnAction() {
                     }
                 } catch (ex: Exception) {
                     ApplicationManager.getApplication().invokeLater {
+                        VaptToolWindowFactory.setError(project, ex.message ?: "Scan failed")
                         Messages.showErrorDialog(project, "Scan failed: ${ex.message}", "Maximus Atlas VAPT")
                     }
+                } finally {
+                    tempZip?.delete()
                 }
             }
         })
     }
 
-    private fun detectGitRemoteAndBranch(dir: File): Pair<String, String> {
-        fun runGit(vararg args: String): String {
-            return try {
-                val proc = ProcessBuilder(listOf("git") + args).directory(dir).redirectErrorStream(true).start()
-                val out = proc.inputStream.bufferedReader().readText().trim()
-                proc.waitFor()
-                if (proc.exitValue() == 0) out else ""
-            } catch (_: Exception) {
-                ""
+    private fun createProjectZip(rootDir: File): File {
+        val ignoredDirs = setOf(".git", "node_modules", "target", "build", ".gradle", ".idea", "venv", ".venv", "__pycache__", "dist", "out")
+        val zipFile = File.createTempFile("vapt_project_", ".zip")
+        java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(java.io.FileOutputStream(zipFile))).use { zos ->
+            val rootPath = rootDir.toPath()
+            java.nio.file.Files.walk(rootPath).use { paths ->
+                paths.filter { path ->
+                    val rel = rootPath.relativize(path)
+                    var skip = false
+                    for (part in rel) {
+                        if (part.toString() in ignoredDirs) {
+                            skip = true
+                            break
+                        }
+                    }
+                    !skip && java.nio.file.Files.isRegularFile(path)
+                }.forEach { filePath ->
+                    val entryName = rootPath.relativize(filePath).toString().replace("\\", "/")
+                    zos.putNextEntry(java.util.zip.ZipEntry(entryName))
+                    java.nio.file.Files.copy(filePath, zos)
+                    zos.closeEntry()
+                }
             }
         }
-        return Pair(runGit("config", "--get", "remote.origin.url"), runGit("rev-parse", "--abbrev-ref", "HEAD"))
+        return zipFile
     }
     }
 }

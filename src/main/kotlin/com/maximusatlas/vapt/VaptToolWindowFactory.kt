@@ -60,6 +60,10 @@ class VaptToolWindowFactory : ToolWindowFactory {
         fun setScanning(project: Project) {
             panels[project]?.showScanningState()
         }
+
+        fun setError(project: Project, msg: String) {
+            panels[project]?.showErrorState(msg)
+        }
     }
 }
 
@@ -393,6 +397,21 @@ class VaptToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         tree.expandPath(TreePath(rootNode.path))
     }
 
+    fun showErrorState(msg: String) {
+        detailTabs.isVisible = false
+        currentHeaderLetter = ""
+        headerTitleLabel.text = "Scan failed"
+        headerTitleLabel.repaint()
+        headerMetaPanel.removeAll()
+        headerMetaPanel.add(javax.swing.JLabel(msg).apply {
+            foreground = Color(248, 113, 113)
+        })
+        headerMetaPanel.revalidate()
+        headerMetaPanel.repaint()
+        rootNode.removeAllChildren()
+        treeModel.reload()
+    }
+
     fun setFindings(findings: List<VaptFinding>) {
         allFindings = findings
         for ((sevKey, lbl) in sevCountLabels) {
@@ -572,8 +591,13 @@ class VaptToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     private fun jumpToFile(relPath: String, line: Int) {
         val base = project.basePath ?: return
         if (relPath.isBlank()) return
-        val target = File(base, relPath.trimStart('/', '\\'))
-        if (!target.exists()) return
+        var target = File(base, relPath.trimStart('/', '\\'))
+        if (!target.exists()) {
+            val fileName = File(relPath).name
+            target = File(base).walkTopDown()
+                .onEnter { it.name !in setOf(".git", "node_modules", "target", "build", ".gradle", ".idea") }
+                .firstOrNull { it.isFile && it.name == fileName } ?: return
+        }
         val vf = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(target) ?: return
         OpenFileDescriptor(project, vf, (line - 1).coerceAtLeast(0), 0).navigate(true)
     }
