@@ -144,7 +144,7 @@ object VaptApiClient {
                         title = title,
                         severity = o.get("severity")?.asString ?: "Info",
                         category = defaultCat ?: o.get("category")?.asString ?: o.get("type")?.asString ?: "SAST",
-                        file = o.get("file")?.asString ?: o.get("path")?.asString ?: "",
+                        file = o.get("file")?.asString ?: o.get("path")?.asString ?: o.get("manifest")?.asString ?: "",
                         line = o.get("line")?.asInt ?: 1,
                         cve = o.get("cve")?.asString ?: o.get("cwe")?.asString ?: "N/A",
                         description = desc,
