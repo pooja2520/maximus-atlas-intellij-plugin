@@ -47,7 +47,8 @@ class ScanProjectAction : AnAction() {
                         settings.ciApiKey,
                         targetRepo,
                         branch.ifBlank { "main" },
-                        settings.scanTypes
+                        settings.scanTypes,
+                        settings.gitToken
                     ) ?: throw RuntimeException("No scan_id returned from server.")
 
                     var findings: List<VaptFinding> = emptyList()

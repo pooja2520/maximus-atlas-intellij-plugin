@@ -48,15 +48,19 @@ object VaptApiClient {
         apiKey: String,
         repoUrl: String,
         branch: String,
-        scanTypes: String
+        scanTypes: String,
+        gitToken: String = ""
     ): String? {
-        val payload = mapOf(
+        val payload = mutableMapOf<String, Any>(
             "source" to repoUrl,
             "branch" to branch,
             "scan_types" to scanTypes.split(",").map { it.trim() }.filter { it.isNotEmpty() },
             "ci_tool" to "intellij",
             "api_key" to apiKey
         )
+        if (gitToken.isNotBlank()) {
+            payload["token"] = gitToken.trim()
+        }
         val base = serverUrl.trimEnd('/')
         val req = HttpRequest.newBuilder()
             .uri(URI.create("$base/api/ci/code-scan/start"))

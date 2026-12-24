@@ -8,6 +8,7 @@ import javax.swing.*
 class VaptSettingsConfigurable : Configurable {
     private val serverUrlField = JTextField()
     private val apiKeyField = JPasswordField()
+    private val gitTokenField = JPasswordField()
     private val scanTypesField = JTextField()
     private var mainPanel: JPanel? = null
 
@@ -34,6 +35,7 @@ class VaptSettingsConfigurable : Configurable {
         mainPanel = FormBuilder.createFormBuilder()
             .addLabeledComponent("Server URL:", serverUrlField, 1, false)
             .addLabeledComponent("CI API Key (ci_api_key):", apiKeyField, 1, false)
+            .addLabeledComponent("Git Token (Optional, Private Repos):", gitTokenField, 1, false)
             .addLabeledComponent("Scan Types (deps,sast,secrets):", scanTypesField, 1, false)
             .addComponent(testBtn, 1)
             .addComponentFillVertically(JPanel(), 0)
@@ -46,6 +48,7 @@ class VaptSettingsConfigurable : Configurable {
         val s = VaptSettingsState.instance
         return serverUrlField.text.trim() != s.serverUrl ||
             String(apiKeyField.password).trim() != s.ciApiKey ||
+            String(gitTokenField.password).trim() != s.gitToken ||
             scanTypesField.text.trim() != s.scanTypes
     }
 
@@ -53,6 +56,7 @@ class VaptSettingsConfigurable : Configurable {
         val s = VaptSettingsState.instance
         s.serverUrl = serverUrlField.text.trim().trimEnd('/')
         s.ciApiKey = String(apiKeyField.password).trim()
+        s.gitToken = String(gitTokenField.password).trim()
         s.scanTypes = scanTypesField.text.trim().ifEmpty { "deps,sast,secrets" }
     }
 
@@ -60,6 +64,7 @@ class VaptSettingsConfigurable : Configurable {
         val s = VaptSettingsState.instance
         serverUrlField.text = s.serverUrl
         apiKeyField.text = s.ciApiKey
+        gitTokenField.text = s.gitToken
         scanTypesField.text = s.scanTypes
     }
 }

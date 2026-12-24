@@ -12,6 +12,7 @@ import com.intellij.openapi.components.Storage
 class VaptSettingsState : PersistentStateComponent<VaptSettingsState> {
     var serverUrl: String = "https://vapt.maximusatlas.com"
     var ciApiKey: String = ""
+    var gitToken: String = ""
     var scanTypes: String = "deps,sast,secrets"
 
     override fun getState(): VaptSettingsState = this
