@@ -52,8 +52,9 @@ class ScanProjectAction : AnAction() {
                     ) ?: throw RuntimeException("No scan_id returned from server.")
 
                     var findings: List<VaptFinding> = emptyList()
-                    for (i in 1..120) {
-                        if (indicator.isCanceled) break
+                    var i = 0
+                    while (!indicator.isCanceled) {
+                        i++
                         indicator.text = "Scanning ($scanId)... checking status ($i)"
                         val st = VaptApiClient.pollScanStatus(settings.serverUrl.trimEnd('/'), settings.ciApiKey, scanId)
                         val status = st.get("status")?.asString?.lowercase() ?: ""
