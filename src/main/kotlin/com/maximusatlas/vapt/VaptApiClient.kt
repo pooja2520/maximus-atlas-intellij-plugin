@@ -8,6 +8,12 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
 
+data class DataflowStep(
+    val file: String,
+    val line: Int,
+    val content: String = ""
+)
+
 data class VaptFinding(
     val title: String,
     val severity: String,
@@ -17,8 +23,13 @@ data class VaptFinding(
     val cve: String,
     val description: String,
     val remediation: String,
-    val codeSnippet: String = ""
-)
+    val codeSnippet: String = "",
+    val fixedVersion: String = "",
+    val references: List<String> = emptyList(),
+    val dataflowSteps: List<DataflowStep> = emptyList()
+) {
+    fun fingerprint(): String = "${category.lowercase()}|${title.lowercase()}|${file.trimStart('/', '\\').replace('\\', '/')}"
+}
 
 object VaptApiClient {
     private val http: HttpClient = HttpClient.newBuilder()
@@ -30,14 +41,14 @@ object VaptApiClient {
         return try {
             val base = serverUrl.trimEnd('/')
             val req = HttpRequest.newBuilder()
-                .uri(URI.create("$base/api/ci/code-scan/status/ping-check"))
+                .uri(URI.create("$base/api/ci/code-scan/ping"))
                 .header("X-API-Key", apiKey)
                 .header("Authorization", "Bearer $apiKey")
                 .timeout(Duration.ofSeconds(10))
                 .GET()
                 .build()
             val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
-            resp.statusCode() == 404 || resp.statusCode() in 200..299
+            resp.statusCode() in 200..299
         } catch (_: Exception) {
             false
         }
@@ -123,14 +134,18 @@ object VaptApiClient {
     }
 
     fun pollScanStatus(serverUrl: String, apiKey: String, scanId: String): JsonObject {
+        val base = serverUrl.trimEnd('/')
         val req = HttpRequest.newBuilder()
-            .uri(URI.create("$serverUrl/api/ci/code-scan/status/$scanId"))
+            .uri(URI.create("$base/api/ci/code-scan/status/$scanId"))
             .header("X-API-Key", apiKey)
             .header("Authorization", "Bearer $apiKey")
             .timeout(Duration.ofSeconds(15))
             .GET()
             .build()
         val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
+        if (resp.statusCode() !in 200..299) {
+            throw RuntimeException("Status check failed with HTTP ${resp.statusCode()}: ${resp.body()}")
+        }
         return gson.fromJson(resp.body(), JsonObject::class.java)
     }
 
@@ -144,6 +159,9 @@ object VaptApiClient {
             .GET()
             .build()
         val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
+        if (resp.statusCode() !in 200..299) {
+            throw RuntimeException("Fetch result failed with HTTP ${resp.statusCode()}: ${resp.body()}")
+        }
         return gson.fromJson(resp.body(), JsonObject::class.java)
     }
 
@@ -187,6 +205,12 @@ object VaptApiClient {
                 val rem = o.get("remediation")?.asString
                     ?: o.get("fix")?.asString
                     ?: if (defaultCat == "Secrets") "Danger: Hardcoded secrets and API keys represent severe security liabilities. Revoke the exposed key immediately and store credentials securely using environment variables or a secret vault." else "Review and remediate."
+                val fixedVer = o.get("fixed_version")?.asString ?: o.get("fixed_in")?.asString ?: ""
+                val refs = mutableListOf<String>()
+                o.getAsJsonArray("references")?.forEach { r ->
+                    if (r.isJsonPrimitive) refs.add(r.asString)
+                    else if (r.isJsonObject && r.asJsonObject.has("url")) refs.add(r.asJsonObject.get("url").asString)
+                }
                 out.add(
                     VaptFinding(
                         title = title,
@@ -194,10 +218,12 @@ object VaptApiClient {
                         category = defaultCat ?: o.get("category")?.asString ?: o.get("type")?.asString ?: "SAST",
                         file = o.get("file")?.asString ?: o.get("path")?.asString ?: o.get("manifest")?.asString ?: "",
                         line = o.get("line")?.asInt ?: 1,
-                        cve = o.get("cve")?.asString ?: o.get("cwe")?.asString ?: "N/A",
+                        cve = o.get("cve")?.asString ?: o.get("cve_id")?.asString ?: o.get("cwe")?.asString ?: "N/A",
                         description = desc,
                         remediation = rem,
-                        codeSnippet = o.get("code_snippet")?.asString ?: o.get("snippet")?.asString ?: o.get("code")?.asString ?: o.get("match")?.asString ?: ""
+                        codeSnippet = o.get("code_snippet")?.asString ?: o.get("snippet")?.asString ?: o.get("code")?.asString ?: o.get("match")?.asString ?: "",
+                        fixedVersion = fixedVer,
+                        references = refs
                     )
                 )
             }

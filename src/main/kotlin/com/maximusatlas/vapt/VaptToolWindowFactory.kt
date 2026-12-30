@@ -347,6 +347,7 @@ class VaptToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
                 ScanProjectAction.runScan(project)
             })
             add(tbBtn(AllIcons.Actions.Suspend, "Stop / Reset View") {
+                ScanProjectAction.cancelScan(project)
                 detailTabs.isVisible = false
                 headerTitleLabel.text = "Scan stopped"
                 headerMetaPanel.removeAll()
@@ -456,7 +457,7 @@ class VaptToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         }
 
         for ((catKey, catLabel) in catOrder) {
-            val catFindings = groupedByCat[catKey] ?: continue
+            val catFindings = groupedByCat[catKey] ?: emptyList()
             val counts = listOf("critical", "high", "medium", "low", "info")
                 .mapNotNull { s ->
                     val c = catFindings.count { it.severity.equals(s, true) }
